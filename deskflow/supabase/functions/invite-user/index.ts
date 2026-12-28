@@ -1,22 +1,11 @@
-// Supabase Edge Function: invite-user
-//
-// Creates a tenant-scoped invitation after verifying the caller's JWT and role.
-// Invitation email delivery is performed server-side through Resend.
-// Resend credentials and the app URL are stored only as Supabase secrets.
-//
-// Deploy: supabase functions deploy invite-user
-// Required secrets are provided by Supabase: SUPABASE_URL,
-// SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY,
-// RESEND_FROM_EMAIL, DESKFLOW_APP_URL.
-
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
-const RESEND_FROM_EMAIL = Deno.env.get("RESEND_FROM_EMAIL");
+const BREVO_API_KEY = Deno.env.get("BREVO_API_KEY");
+const BREVO_FROM_EMAIL = Deno.env.get("BREVO_FROM_EMAIL");
 const DESKFLOW_APP_URL = Deno.env.get("DESKFLOW_APP_URL");
 
 const corsHeaders = {
@@ -24,185 +13,91 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+});
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[c]!));
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
-  if (req.method !== "POST") {
-    return json({ error: "Method not allowed" }, 405);
-  }
-
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   try {
     const authHeader = req.headers.get("Authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return json({ error: "Authentication required" }, 401);
-    }
-    const accessToken = authHeader.slice("Bearer ".length);
-
+    if (!authHeader?.startsWith("Bearer ")) return json({ error: "Authentication required" }, 401);
     const callerClient = createClient(SUPABASE_URL, ANON_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const {
-      data: { user: caller },
-      error: callerError,
-    } = await callerClient.auth.getUser(accessToken);
+    const { data: { user: caller }, error: authError } =
+      await callerClient.auth.getUser(authHeader.slice(7));
+    if (authError || !caller?.email) return json({ error: "Not authenticated" }, 401);
 
-    if (callerError || !caller || !caller.email) {
-      return json({ error: "Not authenticated" }, 401);
-    }
-
-    const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    const { data: profile, error: profileError } = await admin.from("profiles")
+      .select("organization_id, role, full_name").eq("id", caller.id).single();
+    if (profileError || !profile) return json({ error: "Caller has no organization profile" }, 403);
+    if (!["admin", "manager"].includes(profile.role)) return json({ error: "Only admins and managers can invite team members" }, 403);
 
-    const { data: callerProfile, error: profileError } = await adminClient
-      .from("profiles")
-      .select("organization_id, role, full_name")
-      .eq("id", caller.id)
-      .single();
-
-    if (profileError || !callerProfile) {
-      return json({ error: "Caller has no organization profile" }, 403);
-    }
-    if (callerProfile.role !== "admin" && callerProfile.role !== "manager") {
-      return json({ error: "Only admins and managers can invite team members" }, 403);
-    }
-
-    let payload: unknown;
-    try {
-      payload = await req.json();
-    } catch {
-      return json({ error: "A valid JSON body is required" }, 400);
-    }
-    if (!payload || typeof payload !== "object") {
-      return json({ error: "Invalid request body" }, 400);
-    }
-
-    const body = payload as Record<string, unknown>;
+    let body: Record<string, unknown>;
+    try { body = await req.json(); } catch { return json({ error: "A valid JSON body is required" }, 400); }
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const fullName = typeof body.full_name === "string" ? body.full_name.trim() : "";
     const role = body.role;
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-      return json({ error: "A valid email address is required" }, 400);
-    }
-    if (!fullName || fullName.length > 120) {
-      return json({ error: "Full name is required (maximum 120 characters)" }, 400);
-    }
-    if (role !== "manager" && role !== "employee") {
-      return json({ error: "Role must be manager or employee" }, 400);
-    }
-    if (email === caller.email.toLowerCase()) {
-      return json({ error: "You cannot invite your own account" }, 400);
-    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: "A valid email address is required" }, 400);
+    if (!fullName || fullName.length > 120) return json({ error: "Full name is required (maximum 120 characters)" }, 400);
+    if (role !== "manager" && role !== "employee") return json({ error: "Role must be manager or employee" }, 400);
+    if (email === caller.email.toLowerCase()) return json({ error: "You cannot invite your own account" }, 400);
+    if (!BREVO_API_KEY || !BREVO_FROM_EMAIL) return json({ error: "Brevo invitation email service is not configured" }, 503);
 
     const now = new Date().toISOString();
-    const { data: activeInvites, error: lookupError } = await adminClient
-      .from("invites")
-      .select("id, organization_id")
-      .eq("email", email)
-      .gt("expires_at", now)
-      .limit(10);
-
-    if (lookupError) {
-      return json({ error: "Could not validate existing invitations" }, 500);
+    const { data: existing, error: lookupError } = await admin.from("invites")
+      .select("id, organization_id").eq("email", email).gt("expires_at", now).limit(10);
+    if (lookupError) return json({ error: "Could not validate existing invitations" }, 500);
+    if ((existing ?? []).some((i) => i.organization_id !== profile.organization_id)) {
+      return json({ error: "This email already has an active invitation for another organization" }, 409);
     }
-    const conflictingInvite = (activeInvites ?? []).find(
-      (invite) => invite.organization_id !== callerProfile.organization_id,
-    );
-    if (conflictingInvite) {
-      return json(
-        { error: "This email already has an active invitation for another organization" },
-        409,
-      );
-    }
+    const { error: removeError } = await admin.from("invites").delete()
+      .eq("organization_id", profile.organization_id).eq("email", email);
+    if (removeError) return json({ error: "Could not refresh the previous invitation" }, 500);
 
-    if (!RESEND_API_KEY || !RESEND_FROM_EMAIL || !DESKFLOW_APP_URL) {
-      console.error("Missing RESEND_API_KEY, RESEND_FROM_EMAIL, or DESKFLOW_APP_URL secret");
-      return json({ error: "Invitation email service is not configured" }, 503);
-    }
-
-    // Replace a previous pending invite for this same organization/email.
-    const { error: removeError } = await adminClient
-      .from("invites")
-      .delete()
-      .eq("organization_id", callerProfile.organization_id)
-      .eq("email", email);
-
-    if (removeError) {
-      return json({ error: "Could not refresh the previous invitation" }, 500);
-    }
-
-    const { data: invite, error: insertError } = await adminClient
-      .from("invites")
-      .insert({
-        organization_id: callerProfile.organization_id,
-        email,
-        full_name: fullName,
-        role,
-        invited_by: caller.id,
-        expires_at: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
-      })
-      .select("id")
-      .single();
-
-    if (insertError || !invite) {
-      return json({ error: insertError?.message ?? "Could not create invitation" }, 500);
-    }
+    const { data: invite, error: insertError } = await admin.from("invites").insert({
+      organization_id: profile.organization_id, email, full_name: fullName, role,
+      invited_by: caller.id,
+      expires_at: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+    }).select("id").single();
+    if (insertError || !invite) return json({ error: "Could not create invitation" }, 500);
 
     const roleLabel = role === "manager" ? "مدير" : "موظف";
-    const inviterName = callerProfile.full_name || caller.email;
-    const appUrl = DESKFLOW_APP_URL.replace(/\/$/, "");
-    const safe = (value: string) => value.replace(/[&<>"']/g, (char) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
-    })[char]!);
-    const emailHtml = `
-      <div dir="rtl" style="font-family:Arial,sans-serif;line-height:1.9;color:#202124">
-        <h2>دعوة للانضمام إلى DeskFlow</h2>
-        <p>مرحباً ${safe(fullName)}،</p>
-        <p>قام ${safe(inviterName)} بدعوتك للانضمام إلى فريق العمل بصفة <strong>${roleLabel}</strong>.</p>
-        <p>افتح تطبيق DeskFlow وسجّل الدخول باستخدام هذا البريد الإلكتروني لقبول الدعوة.</p>
-        <p><a href="${safe(appUrl)}">فتح DeskFlow</a></p>
-        <p>تنتهي صلاحية الدعوة خلال 14 يوماً.</p>
-      </div>`;
+    const inviterName = profile.full_name || caller.email;
+    const appLink = DESKFLOW_APP_URL?.trim()
+      ? `<p style="margin:28px 0"><a href="${escapeHtml(DESKFLOW_APP_URL.replace(/\/$/, ""))}" style="background:#4353d8;color:#fff;text-decoration:none;padding:13px 24px;border-radius:10px;display:inline-block">فتح DeskFlow</a></p>`
+      : "";
+    const htmlContent = `<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;background:#f5f7fb;font-family:Arial,sans-serif;color:#182230;padding:32px 12px"><div style="max-width:560px;margin:auto;background:#fff;border:1px solid #e4e8f0;border-radius:18px;padding:32px"><div style="font-size:25px;font-weight:800;color:#4353d8">DeskFlow</div><h2 style="margin:24px 0 12px">دعوة للانضمام إلى مساحة العمل</h2><p>مرحباً ${escapeHtml(fullName)}،</p><p>قام <strong>${escapeHtml(inviterName)}</strong> بدعوتك للانضمام إلى فريق العمل بصفة <strong>${roleLabel}</strong>.</p><p>افتح تطبيق DeskFlow وسجّل الدخول باستخدام هذا البريد الإلكتروني لقبول الدعوة.</p>${appLink}<p style="color:#667085;font-size:13px">تنتهي صلاحية الدعوة خلال 14 يوماً. إذا لم تكن تتوقع هذه الدعوة، يمكنك تجاهل الرسالة.</p></div></body></html>`;
+    const textContent = `مرحباً ${fullName}، قام ${inviterName} بدعوتك للانضمام إلى DeskFlow بصفة ${roleLabel}. سجّل الدخول باستخدام هذا البريد الإلكتروني لقبول الدعوة. تنتهي صلاحية الدعوة خلال 14 يوماً.${DESKFLOW_APP_URL ? "\n" + DESKFLOW_APP_URL : ""}`;
 
-    const emailResponse = await fetch("https://api.resend.com/emails", {
+    const delivery = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
-      headers: {
-        "Authorization": `Bearer ${RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
+      headers: { "api-key": BREVO_API_KEY, "Content-Type": "application/json", "Accept": "application/json" },
       body: JSON.stringify({
-        from: RESEND_FROM_EMAIL,
-        to: [email],
+        sender: { name: "DeskFlow", email: BREVO_FROM_EMAIL },
+        to: [{ email, name: fullName }],
         subject: "دعوتك للانضمام إلى DeskFlow",
-        html: emailHtml,
-        text: `مرحباً ${fullName}،\nقام ${inviterName} بدعوتك للانضمام إلى DeskFlow بصفة ${roleLabel}.\nافتح التطبيق: ${appUrl}\nتنتهي صلاحية الدعوة خلال 14 يوماً.`,
+        htmlContent, textContent, tags: ["deskflow-invitation"],
       }),
+      signal: AbortSignal.timeout(20000),
     });
-
-    if (!emailResponse.ok) {
-      const providerError = await emailResponse.text();
-      console.error("Resend email delivery failed", emailResponse.status, providerError);
-      const { error: cleanupError } = await adminClient
-        .from("invites")
-        .delete()
-        .eq("id", invite.id);
-      if (cleanupError) console.error("Failed to remove invite after email failure", cleanupError);
-      return json({ error: "Could not send invitation email. Check the Resend configuration." }, 502);
+    if (!delivery.ok) {
+      const providerMessage = (await delivery.text()).slice(0, 800);
+      console.error("Brevo delivery failed", delivery.status, providerMessage);
+      await admin.from("invites").delete().eq("id", invite.id);
+      return json({ error: "Could not send invitation email. Check Brevo sender verification and API configuration." }, 502);
     }
-
-    return json({ success: true, invite_id: invite.id, email_sent: true }, 200);
+    return json({ success: true, invite_id: invite.id, email_sent: true, provider: "brevo" });
   } catch (error) {
-    console.error("invite-user failed", error);
+    console.error("invite-user failed", error instanceof Error ? error.message : "unknown error");
     return json({ error: "Unexpected invitation service error" }, 500);
   }
 });
-
-function json(body: unknown, status: number) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}

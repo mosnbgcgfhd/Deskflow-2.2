@@ -2,19 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/theme.dart';
 import '../models/notification_item.dart';
+import '../screens/notifications/notification_center_screen.dart';
 import '../services/notification_service.dart';
 
-/// Real notification bell: loads existing unread notifications on
-/// mount, then a Realtime subscription pushes new ones in live —
-/// this was defined in NotificationService before but never actually
-/// shown anywhere in the UI.
 class NotificationBell extends StatefulWidget {
   const NotificationBell({super.key});
-
   @override
   State<NotificationBell> createState() => _NotificationBellState();
 }
-
 class _NotificationBellState extends State<NotificationBell> {
   final _service = NotificationService();
   List<NotificationItem> _items = [];
@@ -24,72 +19,43 @@ class _NotificationBellState extends State<NotificationBell> {
   void initState() {
     super.initState();
     _load();
+    _channel = _service.subscribeToMine((item) {
+      if (mounted) setState(() => _items = [item, ..._items]);
+    });
   }
 
   Future<void> _load() async {
-    final items = await _service.fetchMine();
-    setState(() => _items = items);
-    _channel = _service.subscribeToMine((item) => setState(() => _items = [item, ..._items]));
+    try {
+      final rows = await _service.fetchMine();
+      if (mounted) setState(() => _items = rows);
+    } catch (e) { debugPrint('Notification badge load failed: $e'); }
   }
 
   @override
-  void dispose() {
-    _channel?.unsubscribe();
-    super.dispose();
-  }
-
-  int get _unreadCount => _items.where((n) => !n.read).length;
+  void dispose() { _channel?.unsubscribe(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<void>(
+    final count = _items.where((n) => !n.read).length;
+    return IconButton(
       tooltip: 'Notifications',
-      itemBuilder: (context) {
-        if (_items.isEmpty) {
-          return [const PopupMenuItem(enabled: false, child: Text('No notifications yet'))];
-        }
-        return _items.take(10).map((n) {
-          return PopupMenuItem(
-            onTap: () => _service.markRead(n.id),
-            child: SizedBox(
-              width: 260,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(n.title,
-                      style: TextStyle(fontWeight: n.read ? FontWeight.normal : FontWeight.bold, fontSize: 13)),
-                  if (n.body != null)
-                    Text(n.body!, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-                ],
-              ),
-            ),
-          );
-        }).toList();
+      onPressed: () async {
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => const NotificationCenterScreen()));
+        _load();
       },
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            const Icon(Icons.notifications_outlined),
-            if (_unreadCount > 0)
-              Positioned(
-                right: -2,
-                top: -2,
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: const BoxDecoration(color: AppTheme.danger, shape: BoxShape.circle),
-                  constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
-                  child: Text(
-                    '$_unreadCount',
-                    style: const TextStyle(color: Colors.white, fontSize: 9),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+      icon: Stack(clipBehavior: Clip.none, children: [
+        const Icon(Icons.notifications_outlined),
+        if (count > 0) Positioned(right: -5, top: -5,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+            decoration: const BoxDecoration(color: AppTheme.danger, shape: BoxShape.circle),
+            child: Text(count > 99 ? '99+' : '$count',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700)),
+          )),
+      ]),
     );
   }
 }

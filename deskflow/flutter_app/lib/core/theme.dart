@@ -12,48 +12,56 @@ class AppTheme {
   static const Color textSecondary = Color(0xFF667085);
   static const Color border = Color(0xFFE4E8F0);
 
-  static ThemeData get light {
+  static ThemeData get light => _build(Brightness.light);
+  static ThemeData get dark => _build(Brightness.dark);
+
+  static ThemeData _build(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF101522) : background;
+    final card = isDark ? const Color(0xFF192233) : surface;
+    final fg = isDark ? const Color(0xFFE9EDF5) : textPrimary;
+    final muted = isDark ? const Color(0xFF9AA7BB) : textSecondary;
+    final line = isDark ? const Color(0xFF2B374A) : border;
     final scheme = ColorScheme.fromSeed(
       seedColor: primary,
       primary: primary,
-      surface: surface,
+      surface: card,
       error: danger,
-      brightness: Brightness.light,
+      brightness: brightness,
     );
-
     return ThemeData(
       useMaterial3: true,
+      brightness: brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: background,
+      scaffoldBackgroundColor: bg,
       visualDensity: VisualDensity.standard,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: surface,
-        foregroundColor: textPrimary,
+      appBarTheme: AppBarTheme(
+        backgroundColor: card,
+        foregroundColor: fg,
         elevation: 0,
-        centerTitle: false,
         surfaceTintColor: Colors.transparent,
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        color: surface,
+        color: card,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: border),
+          side: BorderSide(color: line),
         ),
       ),
-      dividerTheme: const DividerThemeData(color: border, thickness: 1),
+      dividerTheme: DividerThemeData(color: line),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFFF8F9FC),
+        fillColor: isDark ? const Color(0xFF202C3E) : const Color(0xFFF8F9FC),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: border),
+          borderSide: BorderSide(color: line),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: border),
+          borderSide: BorderSide(color: line),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -77,30 +85,13 @@ class AppTheme {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: primary,
-          side: const BorderSide(color: border),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: surface,
-        indicatorColor: primary.withValues(alpha: 0.12),
-        labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => TextStyle(
-            fontSize: 11,
-            fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-      ),
-      textTheme: const TextTheme(
-        headlineSmall: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: textPrimary),
-        titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: textPrimary),
-        titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: textPrimary),
-        bodyLarge: TextStyle(fontSize: 15, color: textPrimary),
-        bodyMedium: TextStyle(fontSize: 14, color: textPrimary),
-        bodySmall: TextStyle(fontSize: 12, color: textSecondary),
+      textTheme: TextTheme(
+        headlineSmall: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: fg),
+        titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: fg),
+        titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: fg),
+        bodyLarge: TextStyle(fontSize: 15, color: fg),
+        bodyMedium: TextStyle(fontSize: 14, color: fg),
+        bodySmall: TextStyle(fontSize: 12, color: muted),
       ),
     );
   }

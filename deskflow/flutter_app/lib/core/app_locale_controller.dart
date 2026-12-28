@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// User-scoped locale preference. Arabic is the safe default for new users.
 class AppLocaleController extends ChangeNotifier {
   Locale _locale = const Locale('ar');
   bool _loaded = false;
-
   Locale get locale => _locale;
   bool get isArabic => _locale.languageCode == 'ar';
   bool get isLoaded => _loaded;
@@ -19,32 +17,20 @@ class AppLocaleController extends ChangeNotifier {
       _loaded = true;
       return;
     }
-
     try {
-      final row = await _client
-          .from('user_preferences')
-          .select('language')
-          .eq('user_id', user.id)
-          .maybeSingle();
-
-      if (row != null) {
-        _apply(row['language'] == 'en' ? 'en' : 'ar');
-      } else {
-        final profile = await _client
-            .from('profiles')
-            .select('organization_id')
-            .eq('id', user.id)
-            .maybeSingle();
-
+      final row = await _client.from('user_preferences')
+          .select('language').eq('user_id', user.id).maybeSingle();
+      _apply(row?['language'] == 'en' ? 'en' : 'ar');
+      if (row == null) {
+        final profile = await _client.from('profiles')
+            .select('organization_id').eq('id', user.id).maybeSingle();
         if (profile != null) {
           await _client.from('user_preferences').upsert({
             'user_id': user.id,
             'organization_id': profile['organization_id'],
             'language': 'ar',
-            'theme': 'system',
           }, onConflict: 'user_id');
         }
-        _apply('ar');
       }
     } catch (error) {
       debugPrint('Could not load DeskFlow language preference: $error');
@@ -54,30 +40,22 @@ class AppLocaleController extends ChangeNotifier {
     }
   }
 
-  Future<void> setLanguage(String languageCode) async {
-    if (languageCode != 'ar' && languageCode != 'en') return;
-
-    final previous = _locale.languageCode;
-    _apply(languageCode);
-
+  Future<void> setLanguage(String code) async {
+    if (code != 'ar' && code != 'en') return;
+    final old = _locale.languageCode;
+    _apply(code);
     final user = _client.auth.currentUser;
     if (user == null) return;
-
     try {
-      final profile = await _client
-          .from('profiles')
-          .select('organization_id')
-          .eq('id', user.id)
-          .single();
-
+      final profile = await _client.from('profiles')
+          .select('organization_id').eq('id', user.id).single();
       await _client.from('user_preferences').upsert({
         'user_id': user.id,
         'organization_id': profile['organization_id'],
-        'language': languageCode,
-        'theme': 'system',
+        'language': code,
       }, onConflict: 'user_id');
     } catch (error) {
-      _apply(previous);
+      _apply(old);
       rethrow;
     }
   }
