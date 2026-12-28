@@ -1,3 +1,0 @@
-Delete the outdated file `AI_FUNCTION_V12.patch` from the GitHub repository.
-It is not part of V2.4.1. Use the complete replacement Edge Function source in this ZIP instead.
-Do not deploy the previous source over the already deployed Supabase function until the replacement has been reviewed and tested.
