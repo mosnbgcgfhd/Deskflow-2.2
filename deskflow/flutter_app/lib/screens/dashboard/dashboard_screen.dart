@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme.dart';
+import '../../core/app_locale_controller.dart';
 import '../../models/activity_item.dart';
 import '../../models/profile.dart';
 import '../../services/activity_service.dart';
@@ -13,6 +14,8 @@ import '../team/team_screen.dart';
 import '../documents/documents_screen.dart';
 import '../activity/activity_log_screen.dart';
 import '../reports/reports_screen.dart';
+import '../ai/deskflow_ai_screen.dart';
+import '../settings/settings_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -40,6 +43,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   bool _loading = true;
   String? _loadError;
+  bool get _ar => appLocaleController.isArabic;
 
   @override
   void initState() {
@@ -55,24 +59,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
       });
     }
     try {
+      await appLocaleController.load();
       final profile = await _authService.fetchMyProfile();
       final members = await _memberService.fetchOrgMembers();
       final nameMap = {for (final m in members) m.id: m.fullName};
       final activity = await _activityService.fetchRecent();
 
       final projectsRes = await _client
-          .from('projects')
-          .select('id')
+          .from('projects').select('id')
           .eq('organization_id', profile.organizationId)
           .count(CountOption.exact);
       final tasksRes = await _client
-          .from('tasks')
-          .select('id')
+          .from('tasks').select('id')
           .eq('organization_id', profile.organizationId)
           .count(CountOption.exact);
       final overdueRes = await _client
-          .from('tasks')
-          .select('id')
+          .from('tasks').select('id')
           .eq('organization_id', profile.organizationId)
           .neq('status', 'done')
           .lt('due_date', DateTime.now().toIso8601String().substring(0, 10))
@@ -97,8 +99,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           if (!mounted) return;
           setState(() {
             _activity = [item, ..._activity.where((existing) => existing.id != item.id)]
-                .take(100)
-                .toList();
+                .take(100).toList();
           });
         },
       );
@@ -119,18 +120,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   String get _routeTitle {
     switch (_route) {
-      case 'projects':
-        return 'Projects';
-      case 'team':
-        return 'Team';
-      case 'documents':
-        return 'Documents';
-      case 'activity':
-        return 'Activity';
-      case 'reports':
-        return 'Reports';
-      default:
-        return 'Dashboard';
+      case 'projects': return _ar ? 'المشروعات' : 'Projects';
+      case 'team': return _ar ? 'الفريق' : 'Team';
+      case 'documents': return _ar ? 'المستندات' : 'Documents';
+      case 'activity': return _ar ? 'سجل النشاط' : 'Activity';
+      case 'reports': return _ar ? 'التقارير' : 'Reports';
+      case 'ai': return 'DeskFlow AI';
+      case 'settings': return _ar ? 'الإعدادات' : 'Settings';
+      default: return _ar ? 'لوحة التحكم' : 'Dashboard';
     }
   }
 
@@ -138,7 +135,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final profile = _profile!;
     switch (route) {
       case 'projects':
-        return ProjectsScreen(organizationId: profile.organizationId, orgMembers: _orgMembers, currentUserRole: profile.role);
+        return ProjectsScreen(
+          organizationId: profile.organizationId,
+          orgMembers: _orgMembers,
+          currentUserRole: profile.role,
+        );
       case 'team':
         return TeamScreen(currentUserRole: profile.role);
       case 'documents':
@@ -147,6 +148,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return ActivityLogScreen(nameMap: _nameMap);
       case 'reports':
         return ReportsScreen(organizationId: profile.organizationId, orgMembers: _orgMembers);
+      case 'ai':
+        return const DeskFlowAiScreen();
+      case 'settings':
+        return const SettingsScreen();
       default:
         return _dashboardBody();
     }
@@ -154,59 +159,63 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _dashboardBody() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Good morning, ${_profile!.fullName}',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          Text(
+            _ar ? 'مرحبًا ${_profile!.fullName}' : 'Welcome, ${_profile!.fullName}',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _ar ? 'إليك ملخص مساحة العمل الخاصة بك.' : 'Here is your workspace overview.',
+            style: const TextStyle(color: AppTheme.textSecondary),
+          ),
           const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(child: StatCard(label: 'Projects', value: '$_projectCount', icon: Icons.folder_outlined)),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: StatCard(label: 'Tasks', value: '$_taskCount', icon: Icons.check_circle_outline)),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: StatCard(
-                      label: 'Members',
-                      value: '${_orgMembers.length}',
-                      icon: Icons.people_outline,
-                      accent: AppTheme.success)),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: StatCard(
-                      label: 'Overdue',
-                      value: '$_overdueCount',
-                      icon: Icons.warning_amber_outlined,
-                      accent: AppTheme.danger)),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) => GridView.count(
+              crossAxisCount: constraints.maxWidth < 560 ? 2 : 4,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: constraints.maxWidth < 560 ? 1.8 : 2.1,
+              children: [
+                StatCard(label: _ar ? 'المشروعات' : 'Projects', value: '$_projectCount', icon: Icons.folder_outlined),
+                StatCard(label: _ar ? 'المهام' : 'Tasks', value: '$_taskCount', icon: Icons.check_circle_outline),
+                StatCard(label: _ar ? 'الأعضاء' : 'Members', value: '${_orgMembers.length}', icon: Icons.people_outline, accent: AppTheme.success),
+                StatCard(label: _ar ? 'متأخرة' : 'Overdue', value: '$_overdueCount', icon: Icons.warning_amber_outlined, accent: AppTheme.danger),
+              ],
+            ),
           ),
           const SizedBox(height: 28),
-          const Text('Activity', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          Text(
+            _ar ? 'آخر الأنشطة' : 'Recent activity',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           const SizedBox(height: 12),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(8),
               child: _activity.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('No activity yet.', style: TextStyle(color: AppTheme.textSecondary)),
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        _ar ? 'لا توجد أنشطة حتى الآن.' : 'No activity yet.',
+                        style: const TextStyle(color: AppTheme.textSecondary),
+                      ),
                     )
                   : Column(
-                      children: _activity
-                          .take(10)
-                          .map((a) => ListTile(
-                                dense: true,
-                                leading: const Icon(Icons.circle, size: 8, color: AppTheme.primary),
-                                title: Text(a.describe(_nameMap[a.actorId] ?? 'Someone')),
-                                trailing: Text(
-                                  '${a.createdAt.hour.toString().padLeft(2, '0')}:${a.createdAt.minute.toString().padLeft(2, '0')}',
-                                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                                ),
-                              ))
-                          .toList(),
+                      children: _activity.take(10).map((a) => ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.circle, size: 8, color: AppTheme.primary),
+                        title: Text(a.describe(_nameMap[a.actorId] ?? 'Someone')),
+                        trailing: Text(
+                          '${a.createdAt.hour.toString().padLeft(2, '0')}:${a.createdAt.minute.toString().padLeft(2, '0')}',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        ),
+                      )).toList(),
                     ),
             ),
           ),
@@ -217,9 +226,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
+    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (_loadError != null || _profile == null) {
       return Scaffold(
         body: Center(
@@ -232,20 +239,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 children: [
                   const Icon(Icons.cloud_off, size: 40),
                   const SizedBox(height: 12),
-                  const Text('Could not load your workspace',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                  Text(
+                    _ar ? 'تعذر تحميل مساحة العمل' : 'Could not load your workspace',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                  ),
                   const SizedBox(height: 8),
-                  Text(_loadError ?? 'Your profile could not be found.',
-                      textAlign: TextAlign.center),
+                  Text(_loadError ?? (_ar ? 'لم يتم العثور على ملفك الشخصي.' : 'Your profile could not be found.')),
                   const SizedBox(height: 16),
-                  ElevatedButton(onPressed: _load, child: const Text('Retry')),
+                  ElevatedButton(onPressed: _load, child: Text(_ar ? 'إعادة المحاولة' : 'Retry')),
                   TextButton(
                     onPressed: () async {
                       await _authService.signOut();
                       if (!mounted) return;
                       Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
                     },
-                    child: const Text('Sign out'),
+                    child: Text(_ar ? 'تسجيل الخروج' : 'Sign out'),
                   ),
                 ],
               ),
@@ -254,11 +262,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       );
     }
+
     return AppShell(
       currentRoute: _route,
       title: _routeTitle,
       currentUserRole: _profile!.role,
-      onNavigate: (r) => setState(() => _route = r),
+      onNavigate: (route) => setState(() => _route = route),
       child: _bodyFor(_route),
     );
   }

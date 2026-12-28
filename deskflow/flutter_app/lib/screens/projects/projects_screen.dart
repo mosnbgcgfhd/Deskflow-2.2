@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../core/constants.dart';
+import '../../core/app_locale_controller.dart';
 import '../../models/profile.dart';
 import '../../models/project.dart';
 import '../../services/project_service.dart';
@@ -10,7 +11,12 @@ class ProjectsScreen extends StatefulWidget {
   final String organizationId;
   final List<Profile> orgMembers;
   final UserRole currentUserRole;
-  const ProjectsScreen({super.key, required this.organizationId, required this.orgMembers, required this.currentUserRole});
+  const ProjectsScreen({
+    super.key,
+    required this.organizationId,
+    required this.orgMembers,
+    required this.currentUserRole,
+  });
 
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
@@ -20,6 +26,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   final _service = ProjectService();
   List<Project> _projects = [];
   bool _loading = true;
+  bool get _ar => appLocaleController.isArabic;
 
   @override
   void initState() {
@@ -39,7 +46,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load projects: $e')),
+        SnackBar(content: Text('${_ar ? 'تعذر تحميل المشروعات' : 'Could not load projects'}: $e')),
       );
     }
   }
@@ -54,13 +61,13 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('New Project'),
+          title: Text(_ar ? 'مشروع جديد' : 'New Project'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: nameController, decoration: const InputDecoration(labelText: 'Name')),
+              TextField(controller: nameController, decoration: InputDecoration(labelText: _ar ? 'اسم المشروع' : 'Name')),
               const SizedBox(height: 10),
-              TextField(controller: descController, decoration: const InputDecoration(labelText: 'Description')),
+              TextField(controller: descController, decoration: InputDecoration(labelText: _ar ? 'الوصف' : 'Description')),
               if (error != null) ...[
                 const SizedBox(height: 10),
                 Text(error!, style: const TextStyle(color: Colors.red, fontSize: 13)),
@@ -68,31 +75,29 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(_ar ? 'إلغاء' : 'Cancel')),
             ElevatedButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      if (nameController.text.trim().isEmpty) {
-                        setDialogState(() => error = 'Project name is required');
-                        return;
-                      }
-                      setDialogState(() => saving = true);
-                      try {
-                        await _service.createProject(
-                          organizationId: widget.organizationId,
-                          name: nameController.text.trim(),
-                          description: descController.text.trim(),
-                        );
-                        if (context.mounted) Navigator.pop(context);
-                      } catch (e) {
-                        setDialogState(() {
-                          error = 'Could not create project: $e';
-                          saving = false;
-                        });
-                      }
-                    },
-              child: const Text('Create'),
+              onPressed: saving ? null : () async {
+                if (nameController.text.trim().isEmpty) {
+                  setDialogState(() => error = _ar ? 'اسم المشروع مطلوب' : 'Project name is required');
+                  return;
+                }
+                setDialogState(() => saving = true);
+                try {
+                  await _service.createProject(
+                    organizationId: widget.organizationId,
+                    name: nameController.text.trim(),
+                    description: descController.text.trim(),
+                  );
+                  if (context.mounted) Navigator.pop(context);
+                } catch (e) {
+                  setDialogState(() {
+                    error = '${_ar ? 'تعذر إنشاء المشروع' : 'Could not create project'}: $e';
+                    saving = false;
+                  });
+                }
+              },
+              child: Text(_ar ? 'إنشاء' : 'Create'),
             ),
           ],
         ),
@@ -107,57 +112,71 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     return Padding(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text('Projects', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+              Text(
+                _ar ? 'المشروعات' : 'Projects',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
               const Spacer(),
               if (widget.currentUserRole.canManageProjects)
                 ElevatedButton.icon(
                   onPressed: _createProjectDialog,
                   icon: const Icon(Icons.add, size: 18),
-                  label: const Text('New Project'),
+                  label: Text(_ar ? 'مشروع جديد' : 'New Project'),
                 ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           Expanded(
             child: _projects.isEmpty
-                ? const Center(child: Text('No projects yet.', style: TextStyle(color: AppTheme.textSecondary)))
-                : GridView.count(
-                    crossAxisCount: 3,
-                    childAspectRatio: 2.2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    children: _projects
-                        .map((p) => Card(
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => KanbanBoardScreen(project: p, orgMembers: widget.orgMembers, currentUserRole: widget.currentUserRole),
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                      const SizedBox(height: 6),
-                                      Text(p.description ?? '',
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
-                                    ],
-                                  ),
+                ? Center(child: Text(_ar ? 'لا توجد مشروعات حتى الآن.' : 'No projects yet.', style: const TextStyle(color: AppTheme.textSecondary)))
+                : GridView.extent(
+                    maxCrossAxisExtent: 380,
+                    childAspectRatio: 2.15,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                    children: _projects.map((project) => Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => KanbanBoardScreen(
+                            project: project,
+                            orgMembers: widget.orgMembers,
+                            currentUserRole: widget.currentUserRole,
+                          ),
+                        )),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.folder_outlined, color: AppTheme.primary),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: Text(project.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
+                                  const Icon(Icons.arrow_forward_ios, size: 13, color: AppTheme.textSecondary),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Expanded(
+                                child: Text(
+                                  project.description ?? '',
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.4),
                                 ),
                               ),
-                            ))
-                        .toList(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )).toList(),
                   ),
           ),
         ],

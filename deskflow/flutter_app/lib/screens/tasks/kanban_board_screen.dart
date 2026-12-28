@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/constants.dart';
+import '../../core/app_locale_controller.dart';
 import '../../models/profile.dart';
 import '../../models/project.dart';
 import '../../models/task.dart';
@@ -8,14 +9,16 @@ import '../../services/task_service.dart';
 import '../../widgets/kanban_column.dart';
 import 'create_task_dialog.dart';
 
-/// The Kanban board: TODO -> IN PROGRESS -> IN REVIEW -> DONE.
-/// Backed by Supabase Realtime so every teammate viewing the same
-/// project sees drags/status-changes appear live, without refreshing.
 class KanbanBoardScreen extends StatefulWidget {
   final Project project;
   final List<Profile> orgMembers;
   final UserRole currentUserRole;
-  const KanbanBoardScreen({super.key, required this.project, required this.orgMembers, required this.currentUserRole});
+  const KanbanBoardScreen({
+    super.key,
+    required this.project,
+    required this.orgMembers,
+    required this.currentUserRole,
+  });
 
   @override
   State<KanbanBoardScreen> createState() => _KanbanBoardScreenState();
@@ -27,7 +30,20 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
   RealtimeChannel? _channel;
   bool _loading = true;
   String? _loadError;
+  TaskStatus _mobileStatus = TaskStatus.todo;
+
   String? get _currentUserId => Supabase.instance.client.auth.currentUser?.id;
+  bool get _ar => appLocaleController.isArabic;
+
+  String _statusLabel(TaskStatus status) {
+    if (!_ar) return status.label;
+    switch (status) {
+      case TaskStatus.todo: return 'قيد الانتظار';
+      case TaskStatus.inProgress: return 'قيد التنفيذ';
+      case TaskStatus.inReview: return 'قيد المراجعة';
+      case TaskStatus.done: return 'مكتملة';
+    }
+  }
 
   @override
   void initState() {
@@ -53,8 +69,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       return;
     }
 
-    // Live sync: any teammate's drag-and-drop or edit on this board
-    // arrives here instantly via a Postgres changefeed subscription.
     await _channel?.unsubscribe();
     _channel = _taskService.subscribeToProjectTasks(widget.project.id, (task, eventType) {
       if (!mounted) return;
@@ -75,8 +89,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
 
   Future<void> _onDrop(Task task, TaskStatus newStatus) async {
     if (task.status == newStatus) return;
-    // Optimistic local update; the Realtime event that follows is a no-op
-    // confirmation (or corrects us if another user changed it first).
     setState(() {
       _tasks = _tasks.map((t) => t.id == task.id ? t.copyWith(status: newStatus) : t).toList();
     });
@@ -86,10 +98,31 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       if (!mounted) return;
       await _load();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not update task: $e')),
+        SnackBar(content: Text('${_ar ? 'تعذر تحديث المهمة' : 'Could not update task'}: $e')),
       );
     }
   }
+
+  Future<void> _createTask() async {
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (_) => CreateTaskDialog(
+        organizationId: widget.project.organizationId,
+        projectId: widget.project.id,
+        orgMembers: widget.orgMembers,
+      ),
+    );
+    if (created == true) _load();
+  }
+
+  Widget _column(TaskStatus status) => KanbanColumn(
+    status: status,
+    tasks: _byStatus(status),
+    onTaskDropped: _onDrop,
+    canDragTask: (task) =>
+        widget.currentUserRole.canManageProjects ||
+        (task.assignedTo != null && task.assignedTo == _currentUserId),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -97,43 +130,56 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       appBar: AppBar(title: Text(widget.project.name)),
       floatingActionButton: widget.currentUserRole.canManageProjects
           ? FloatingActionButton.extended(
-        onPressed: () async {
-          final created = await showDialog<bool>(
-            context: context,
-            builder: (_) => CreateTaskDialog(
-              organizationId: widget.project.organizationId,
-              projectId: widget.project.id,
-              orgMembers: widget.orgMembers,
-            ),
-          );
-          if (created == true) _load();
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('New Task'),
-      )
+              onPressed: _createTask,
+              icon: const Icon(Icons.add),
+              label: Text(_ar ? 'مهمة جديدة' : 'New Task'),
+            )
           : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _loadError != null
-              ? Center(child: Text('Could not load tasks: $_loadError'))
-          : Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  for (final status in TaskStatus.values) ...[
-                    KanbanColumn(
-                      status: status,
-                      tasks: _byStatus(status),
-                      onTaskDropped: _onDrop,
-                      canDragTask: (task) =>
-                          widget.currentUserRole.canManageProjects ||
-                          (task.assignedTo != null && task.assignedTo == _currentUserId),
-                    ),
-                    if (status != TaskStatus.values.last) const SizedBox(width: 12),
-                  ],
-                ],
-              ),
-            ),
+              ? Center(child: Text('${_ar ? 'تعذر تحميل المهام' : 'Could not load tasks'}: $_loadError'))
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 760) {
+                      return Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          children: [
+                            DropdownButtonFormField<TaskStatus>(
+                              value: _mobileStatus,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: _ar ? 'حالة المهام' : 'Task status',
+                              ),
+                              items: TaskStatus.values.map((status) => DropdownMenuItem(
+                                value: status,
+                                child: Text('${_statusLabel(status)} (${_byStatus(status).length})'),
+                              )).toList(),
+                              onChanged: (status) {
+                                if (status != null) setState(() => _mobileStatus = status);
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                            _column(_mobileStatus),
+                          ],
+                        ),
+                      );
+                    }
+
+                    return Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          for (final status in TaskStatus.values) ...[
+                            _column(status),
+                            if (status != TaskStatus.values.last) const SizedBox(width: 12),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
     );
   }
 }

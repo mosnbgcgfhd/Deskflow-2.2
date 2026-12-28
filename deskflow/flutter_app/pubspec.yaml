@@ -1,13 +1,15 @@
 name: deskflow
-description: DeskFlow — Business Operations Desktop Platform
+description: DeskFlow — Enterprise Work Management Platform
 publish_to: 'none'
-version: 0.1.0
+version: 2.3.0+23
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   supabase_flutter: ^2.5.6
   provider: ^6.1.2

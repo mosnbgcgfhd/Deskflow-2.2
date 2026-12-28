@@ -1,0 +1,12 @@
+begin;
+create index if not exists idx_activity_log_actor on public.activity_log(actor_id);
+create index if not exists idx_documents_organization on public.documents(organization_id);
+create index if not exists idx_documents_uploaded_by on public.documents(uploaded_by);
+create index if not exists idx_invites_invited_by on public.invites(invited_by);
+create index if not exists idx_notifications_organization on public.notifications(organization_id);
+create index if not exists idx_organizations_created_by on public.organizations(created_by);
+create index if not exists idx_project_members_profile on public.project_members(profile_id);
+create index if not exists idx_projects_created_by on public.projects(created_by);
+create index if not exists idx_tasks_created_by on public.tasks(created_by);
+create index if not exists idx_invites_org_expiry on public.invites(organization_id, expires_at desc);
+commit;

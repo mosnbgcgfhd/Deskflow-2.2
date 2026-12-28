@@ -1,10 +1,11 @@
 import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/constants.dart';
 import 'core/theme.dart';
+import 'core/app_locale_controller.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/create_organization_screen.dart';
 import 'screens/auth/join_organization_screen.dart';
@@ -20,12 +21,12 @@ Future<void> main() async {
     anonKey: SupabaseConfig.anonKey,
   );
 
-  // Presence is best-effort and must never prevent the application from opening.
+  await appLocaleController.load();
+
   if (Supabase.instance.client.auth.currentSession != null) {
     unawaited(_setPresenceSafely('online'));
   }
 
-  // قفل تاب المتصفح => offline (ويب بس، على الويندوز الـ sign-out بيتكفل بيها)
   registerAppCloseListener(() {
     final id = Supabase.instance.client.auth.currentUser?.id;
     if (id != null) {
@@ -52,11 +53,21 @@ class DeskFlowApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'DeskFlow',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      home: const _RootRouter(),
+    return AnimatedBuilder(
+      animation: appLocaleController,
+      builder: (context, _) => MaterialApp(
+        title: 'DeskFlow',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        locale: appLocaleController.locale,
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: const _RootRouter(),
+      ),
     );
   }
 }
@@ -81,6 +92,8 @@ class _RootRouterState extends State<_RootRouter> {
     final session = Supabase.instance.client.auth.currentSession;
     if (session == null) return const LoginScreen();
 
+    await appLocaleController.load();
+
     try {
       await Supabase.instance.client
           .from('profiles')
@@ -89,7 +102,6 @@ class _RootRouterState extends State<_RootRouter> {
           .single();
       return const DashboardScreen();
     } on PostgrestException catch (error) {
-      // Only a genuinely missing profile means onboarding is incomplete.
       if (error.code == 'PGRST116') {
         final email = session.user.email?.toLowerCase();
         if (email != null) {
@@ -125,9 +137,11 @@ class _RootRouterState extends State<_RootRouter> {
                     children: [
                       const Icon(Icons.cloud_off, size: 40),
                       const SizedBox(height: 16),
-                      const Text('Could not load your DeskFlow workspace',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      const Text(
+                        'Could not load your DeskFlow workspace',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                      ),
                       const SizedBox(height: 8),
                       Text(snapshot.error.toString(), textAlign: TextAlign.center),
                       const SizedBox(height: 16),
