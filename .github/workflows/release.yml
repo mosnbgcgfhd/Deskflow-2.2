@@ -26,6 +26,10 @@ jobs:
       - run: flutter create --platforms=android --org com.deskflow --project-name deskflow .
       # release builds need the internet permission
       - run: sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+      # file_picker 8 compiles against SDK 34; raise it to 36
+      - run: |
+          echo "subprojects { afterEvaluate { if (name == 'file_picker') { android.compileSdk = 36 } } }" > android/compile_sdk.gradle
+          sed -i '1i apply(from = "compile_sdk.gradle")' android/build.gradle.kts
       - run: flutter pub get
       - run: flutter build apk --release
       - run: cp build/app/outputs/flutter-apk/app-release.apk DeskFlow.apk
