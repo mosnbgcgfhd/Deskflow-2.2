@@ -49,7 +49,8 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: appLocaleController.locale.languageCode,
+                      key: ValueKey(appLocaleController.locale.languageCode),
+                      initialValue: appLocaleController.locale.languageCode,
                       decoration: InputDecoration(
                         labelText: ar ? 'اللغة' : 'Language',
                         border: const OutlineInputBorder(),

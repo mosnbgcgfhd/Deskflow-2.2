@@ -147,7 +147,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                         child: Column(
                           children: [
                             DropdownButtonFormField<TaskStatus>(
-                              value: _mobileStatus,
+                              initialValue: _mobileStatus,
                               isExpanded: true,
                               decoration: InputDecoration(
                                 labelText: _ar ? 'حالة المهام' : 'Task status',
