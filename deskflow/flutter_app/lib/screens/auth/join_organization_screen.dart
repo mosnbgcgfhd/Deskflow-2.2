@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../dashboard/dashboard_screen.dart';
 import '../../services/auth_service.dart';
+import '../../core/theme.dart';
 
 class JoinOrganizationScreen extends StatefulWidget {
   const JoinOrganizationScreen({super.key});
