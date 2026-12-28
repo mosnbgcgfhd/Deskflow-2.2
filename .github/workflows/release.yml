@@ -31,7 +31,7 @@ jobs:
       - run: cp build/app/outputs/flutter-apk/app-release.apk DeskFlow.apk
       - uses: softprops/action-gh-release@v2
         with:
-          files: flutter_app/DeskFlow.apk
+          files: deskflow/flutter_app/DeskFlow.apk
 
   windows:
     runs-on: windows-latest
@@ -46,4 +46,4 @@ jobs:
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath DeskFlow-Windows.zip
       - uses: softprops/action-gh-release@v2
         with:
-          files: flutter_app/DeskFlow-Windows.zip
+          files: deskflow/flutter_app/DeskFlow-Windows.zip
