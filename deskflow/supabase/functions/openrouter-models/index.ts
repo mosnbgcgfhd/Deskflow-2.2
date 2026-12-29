@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) =>
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
-  if (!URL || !ANON || !KEY) return json({ ok: false, error: "AI model catalog is not configured" }, 503);
+  if (!URL || !ANON) return json({ ok: false, error: "AI model catalog is not configured" }, 503);
 
   const authorization = req.headers.get("Authorization") ?? "";
   if (!authorization.startsWith("Bearer ")) return json({ ok: false, error: "Authentication required" }, 401);
@@ -23,17 +23,25 @@ Deno.serve(async (req) => {
   const { data: { user }, error } = await client.auth.getUser(authorization.slice(7));
   if (error || !user) return json({ ok: false, error: "Invalid session" }, 401);
 
-  const response = await fetch("https://openrouter.ai/api/v1/models?limit=500", {
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) return json({ ok: false, error: "OpenRouter model catalog unavailable" }, 502);
-  const payload = await response.json();
-  const models = (Array.isArray(payload.data) ? payload.data : []).map((m: any) => ({
-    id: String(m.id),
-    name: String(m.name || m.id),
-    context_length: m.context_length ?? null,
-    prompt_price: m.pricing?.prompt ?? null,
-    completion_price: m.pricing?.completion ?? null,
-  }));
-  return json({ ok: true, models });
+  try {
+    const response = await fetch("https://openrouter.ai/api/v1/models?limit=500", {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return json({ ok: false, error: "OpenRouter model catalog unavailable" }, 502);
+    const payload = await response.json();
+    const models = (Array.isArray(payload.data) ? payload.data : [])
+      .filter((m: any) => typeof m?.id === "string" && m.id.length > 0)
+      .map((m: any) => ({
+        id: String(m.id),
+        name: String(m.name || m.id),
+        context_length: Number.isInteger(m.context_length) ? m.context_length : null,
+        prompt_price: m.pricing?.prompt == null ? null : String(m.pricing.prompt),
+        completion_price: m.pricing?.completion == null ? null : String(m.pricing.completion),
+      }));
+    return json({ ok: true, models });
+  } catch (error) {
+    console.error("OpenRouter catalog request failed:", error instanceof Error ? error.message : "unknown");
+    return json({ ok: false, error: "OpenRouter model catalog unavailable" }, 502);
+  }
 });

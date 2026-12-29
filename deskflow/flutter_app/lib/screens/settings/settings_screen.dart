@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/app_locale_controller.dart';
 import '../../core/app_theme_controller.dart';
 import '../../core/theme.dart';
+import '../../widgets/ai_model_picker.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -12,6 +13,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _password = TextEditingController();
   bool _loading = true, _savingPassword = false, _obscure = true;
+  String? _defaultAiModel;
+  bool _savingAiModel = false;
   Map<String, bool> _notifications = {
     'task_updates': true, 'project_updates': true,
     'team_updates': true, 'ai_updates': true,
@@ -26,8 +29,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) return;
       final row = await Supabase.instance.client.from('user_preferences')
-          .select('notification_preferences').eq('user_id', user.id).maybeSingle();
+          .select('notification_preferences, default_ai_model').eq('user_id', user.id).maybeSingle();
       final raw = row?['notification_preferences'];
+      if (mounted) _defaultAiModel = row?['default_ai_model']?.toString();
       if (raw is Map && mounted) {
         setState(() => _notifications = {
           for (final key in ['task_updates','project_updates','team_updates','ai_updates'])
@@ -49,11 +53,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await client.from('user_preferences').upsert({
         'user_id': user.id, 'organization_id': profile['organization_id'],
         'notification_preferences': next,
+        'default_ai_model': _defaultAiModel,
       }, onConflict: 'user_id');
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${_ar ? "تعذر حفظ التفضيل" : "Could not save preference"}: $e')));
       _loadPreferences();
+    }
+  }
+
+  Future<void> _saveDefaultAiModel(String model) async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    final previous = _defaultAiModel;
+    setState(() { _defaultAiModel = model; _savingAiModel = true; });
+    try {
+      final profile = await client.from('profiles').select('organization_id')
+          .eq('id', user.id).single();
+      await client.from('user_preferences').upsert({
+        'user_id': user.id,
+        'organization_id': profile['organization_id'],
+        'default_ai_model': model,
+        'notification_preferences': _notifications,
+      }, onConflict: 'user_id');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_ar ? 'تم حفظ النموذج الافتراضي' : 'Default AI model saved')));
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _defaultAiModel = previous);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${_ar ? "تعذر حفظ النموذج" : "Could not save model"}: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _savingAiModel = false);
     }
   }
 
@@ -111,6 +146,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 DropdownMenuItem(value:'dark', child:Text(_ar ? 'داكن' : 'Dark')),
               ],
               onChanged: (v) async { if (v != null) await appThemeController.setTheme(v); })),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_ar ? 'النموذج الافتراضي لـ DeskFlow AI' : 'Default DeskFlow AI model',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              AiModelPicker(
+                value: _defaultAiModel,
+                label: _ar ? 'اختر النموذج' : 'Select model',
+                onChanged: _savingAiModel ? (_) {} : _saveDefaultAiModel,
+              ),
+              if (_savingAiModel)
+                const Padding(padding: EdgeInsets.only(top: 8),
+                  child: LinearProgressIndicator()),
+              const SizedBox(height: 4),
+              Text(_ar
+                ? 'يُستخدم هذا النموذج تلقائيًا في محادثات AI الجديدة.'
+                : 'Used automatically for new AI conversations.',
+                style: Theme.of(context).textTheme.bodySmall),
+            ]),
+          ),
         ]),
         const SizedBox(height: 14),
         _section(_ar ? 'الإشعارات' : 'Notifications', [

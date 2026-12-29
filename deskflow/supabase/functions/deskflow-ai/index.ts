@@ -139,6 +139,45 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Your DeskFlow organization profile was not found." }, 403);
     }
 
+    const { data: preferences, error: preferencesError } = await admin
+      .from("user_preferences")
+      .select("default_ai_model")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (preferencesError) {
+      console.error("Could not load AI model preference.");
+      return json({ error: "Could not load your AI model preference." }, 503);
+    }
+
+    const requestedModel = safeString(body.model, 180);
+    const preferredModel = safeString(preferences?.default_ai_model, 180);
+    let selectedModel = requestedModel || preferredModel || OPENROUTER_MODEL;
+
+    // Verify user-selected/default model against OpenRouter's public model catalog.
+    if (requestedModel || preferredModel) {
+      try {
+        const catalogResponse = await fetch("https://openrouter.ai/api/v1/models?limit=500", {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!catalogResponse.ok) {
+          return json({ error: "Could not verify the selected AI model. Please try again." }, 503);
+        }
+        const catalog = await catalogResponse.json();
+        const availableIds = new Set(
+          (Array.isArray(catalog.data) ? catalog.data : [])
+            .map((item: { id?: unknown }) => typeof item?.id === "string" ? item.id : "")
+            .filter(Boolean),
+        );
+        if (!availableIds.has(selectedModel)) {
+          return json({ error: "The selected AI model is no longer available. Choose another model in Settings." }, 400);
+        }
+      } catch {
+        return json({ error: "Could not verify the selected AI model. Please try again." }, 503);
+      }
+    }
+
     const since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     const { count: recentCount, error: rateError } = await admin
       .from("ai_usage")
@@ -168,6 +207,7 @@ Deno.serve(async (req: Request) => {
 
       if (error || !data) return json({ error: "Conversation not found." }, 404);
       conversation = { id: data.id, title: data.title };
+      if (!requestedModel && data.model) selectedModel = safeString(data.model, 180) || selectedModel;
     } else {
       const { data, error } = await admin
         .from("ai_conversations")
@@ -177,6 +217,7 @@ Deno.serve(async (req: Request) => {
           title: message.slice(0, 72),
           context_type: contextType,
           context_id: contextId,
+          model: selectedModel,
         })
         .select("id, title")
         .single();
@@ -186,6 +227,16 @@ Deno.serve(async (req: Request) => {
         return json({ error: "Could not start a new conversation." }, 500);
       }
       conversation = data;
+    }
+
+    const { error: modelUpdateError } = await admin
+      .from("ai_conversations")
+      .update({ model: selectedModel })
+      .eq("id", conversation.id)
+      .eq("user_id", user.id)
+      .eq("organization_id", profile.organization_id);
+    if (modelUpdateError) {
+      return json({ error: "Could not save the selected model for this conversation." }, 500);
     }
 
     let projectContext: Record<string, unknown>[] = [];
@@ -323,7 +374,7 @@ Deno.serve(async (req: Request) => {
         "X-OpenRouter-Title": "DeskFlow",
       },
       body: JSON.stringify({
-        model: OPENROUTER_MODEL,
+        model: selectedModel,
         messages: chatMessages,
         temperature: 0.25,
         max_tokens: 1400,
@@ -354,7 +405,7 @@ Deno.serve(async (req: Request) => {
 
     if (!contentText) {
       console.error("OpenRouter returned no message content:", JSON.stringify({
-        model: providerData?.model ?? OPENROUTER_MODEL,
+        model: providerData?.model ?? selectedModel,
         finish_reason: choice?.finish_reason ?? null,
         message_keys: assistantMessage ? Object.keys(assistantMessage) : [],
       }));
@@ -402,7 +453,7 @@ Deno.serve(async (req: Request) => {
       content: parsed.answer,
       metadata: {
         actions,
-        model: providerData.model ?? OPENROUTER_MODEL,
+        model: providerData.model ?? selectedModel,
         usage: {
           input_tokens: inputTokens,
           output_tokens: outputTokens,
@@ -425,7 +476,7 @@ Deno.serve(async (req: Request) => {
       organization_id: profile.organization_id,
       user_id: user.id,
       conversation_id: conversation.id,
-      model: providerData.model ?? OPENROUTER_MODEL,
+      model: providerData.model ?? selectedModel,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
       total_tokens: totalTokens,
@@ -436,7 +487,7 @@ Deno.serve(async (req: Request) => {
       conversation_id: conversation.id,
       answer: parsed.answer,
       actions,
-      model: providerData.model ?? OPENROUTER_MODEL,
+      model: providerData.model ?? selectedModel,
       usage: {
         input_tokens: inputTokens,
         output_tokens: outputTokens,

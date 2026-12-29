@@ -6,6 +6,7 @@ import '../../services/auth_service.dart';
 import '../../services/deskflow_ai_service.dart';
 import '../../services/task_service.dart';
 import '../../services/permission_service.dart';
+import '../../widgets/ai_model_picker.dart';
 import 'ai_conversation_history_sheet.dart';
 
 class DeskFlowAiScreen extends StatefulWidget {
@@ -25,6 +26,7 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
   Profile? _profile;
   Set<String> _permissions = {};
   String? _conversationId;
+  String? _selectedModel;
   bool _sending = false;
   bool get _ar => appLocaleController.isArabic;
 
@@ -32,6 +34,16 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
   void initState() {
     super.initState();
     _loadProfile();
+    _loadDefaultModel();
+  }
+
+  Future<void> _loadDefaultModel() async {
+    try {
+      final model = await _service.fetchDefaultModel();
+      if (mounted) setState(() => _selectedModel = model);
+    } catch (error) {
+      debugPrint('Default AI model load failed: $error');
+    }
   }
 
   Future<void> _loadProfile() async {
@@ -57,6 +69,7 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
         conversationId: _conversationId,
         contextType: widget.contextType,
         contextId: widget.contextId,
+        model: _selectedModel,
       );
       if (!mounted) return;
       setState(() {
@@ -270,14 +283,27 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
           })),
     SafeArea(top: false, child: Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Expanded(child: TextField(controller: _controller, minLines: 1, maxLines: 4,
-          textInputAction: TextInputAction.send, onSubmitted: (_) => _send(),
-          decoration: InputDecoration(
-            hintText: _ar ? 'اكتب سؤالك هنا...' : 'Ask DeskFlow AI...', filled: true))),
-        const SizedBox(width: 8),
-        IconButton.filled(onPressed: _sending ? null : _send,
-          tooltip: _ar ? 'إرسال' : 'Send', icon: const Icon(Icons.send)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Align(alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: AiModelPicker(
+              value: _selectedModel,
+              label: _ar ? 'نموذج الذكاء الاصطناعي' : 'AI model',
+              onChanged: (value) => setState(() => _selectedModel = value),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(child: TextField(controller: _controller, minLines: 1, maxLines: 4,
+            textInputAction: TextInputAction.send, onSubmitted: (_) => _send(),
+            decoration: InputDecoration(
+              hintText: _ar ? 'اكتب سؤالك هنا...' : 'Ask DeskFlow AI...', filled: true))),
+          const SizedBox(width: 8),
+          IconButton.filled(onPressed: _sending ? null : _send,
+            tooltip: _ar ? 'إرسال' : 'Send', icon: const Icon(Icons.send)),
+        ]),
       ]),
     )),
   ]);

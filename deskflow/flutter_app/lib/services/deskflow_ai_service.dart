@@ -8,6 +8,7 @@ class DeskFlowAiService {
     String? conversationId,
     String contextType = 'general',
     String? contextId,
+    String? model,
   }) async {
     final response = await _client.functions.invoke(
       'deskflow-ai',
@@ -15,6 +16,7 @@ class DeskFlowAiService {
         'message': message,
         if (conversationId != null) 'conversation_id': conversationId,
         'context_type': contextType,
+        if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
         if (contextId != null) 'context_id': contextId,
       },
     );
@@ -28,6 +30,18 @@ class DeskFlowAiService {
     }
     if (data is! Map) throw StateError('Invalid response from DeskFlow AI.');
     return Map<String, dynamic>.from(data);
+  }
+
+  Future<String?> fetchDefaultModel() async {
+    final user = _client.auth.currentUser;
+    if (user == null) return null;
+    final row = await _client
+        .from('user_preferences')
+        .select('default_ai_model')
+        .eq('user_id', user.id)
+        .maybeSingle();
+    final value = row?['default_ai_model'];
+    return value is String && value.trim().isNotEmpty ? value.trim() : null;
   }
 
   Future<List<Map<String, dynamic>>> fetchMessages(String conversationId) async {

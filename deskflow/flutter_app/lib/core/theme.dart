@@ -51,6 +51,17 @@ class AppTheme {
         ),
       ),
       dividerTheme: DividerThemeData(color: line),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        textStyle: TextStyle(color: fg, fontSize: 14),
+        menuStyle: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(card),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        iconColor: isDark ? const Color(0xFFB5C0D2) : textSecondary,
+        textColor: fg,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: isDark ? const Color(0xFF202C3E) : const Color(0xFFF8F9FC),
