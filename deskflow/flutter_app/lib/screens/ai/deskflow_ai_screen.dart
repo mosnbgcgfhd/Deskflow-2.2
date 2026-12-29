@@ -4,6 +4,7 @@ import '../../core/theme.dart';
 import '../../models/profile.dart';
 import '../../services/auth_service.dart';
 import '../../services/deskflow_ai_service.dart';
+import '../../services/deskflow_connectors_service.dart';
 import '../../services/task_service.dart';
 import '../../services/permission_service.dart';
 import '../../widgets/ai_model_picker.dart';
@@ -19,6 +20,7 @@ class DeskFlowAiScreen extends StatefulWidget {
 
 class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
   final _service = DeskFlowAiService();
+  final _connectorsService = DeskFlowConnectorsService();
   final _taskService = TaskService();
   final _controller = TextEditingController();
   final _scroll = ScrollController();
@@ -189,6 +191,72 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
       content: Text(_ar ? 'تم إنشاء $created من ${actions.length} مهمة' : 'Created $created of ${actions.length} tasks')));
   }
 
+  bool _canApproveConnector(Map<String, dynamic> action) {
+    final type = action['type']?.toString() ?? '';
+    final permission = switch (type) {
+      'telegram_send' => 'integrations.telegram.send',
+      'google_calendar_list_events' => 'integrations.google_calendar.read',
+      'google_calendar_create_event' || 'google_calendar_update_event' || 'google_calendar_delete_event' => 'integrations.google_calendar.write',
+      'google_drive_list_files' => 'integrations.google_drive.read',
+      'google_drive_create_file' || 'google_drive_update_file' || 'google_drive_delete_file' => 'integrations.google_drive.write',
+      'github_request' => (action['payload'] is Map && (action['payload']['method']?.toString().toUpperCase() ?? 'GET') == 'GET')
+          ? 'integrations.github.read' : 'integrations.github.write',
+      _ => '',
+    };
+    return permission.isNotEmpty && _permissions.contains('ai.use') && _permissions.contains(permission);
+  }
+
+  Future<void> _approveConnectorAction(Map<String, dynamic> action) async {
+    final id = action['id']?.toString();
+    if (id == null || id.isEmpty || !_canApproveConnector(action)) return;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_ar ? 'تأكيد تنفيذ الإجراء' : 'Confirm connector action'),
+        content: Text(action['summary']?.toString() ?? action['type']?.toString() ?? ''),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_ar ? 'إلغاء' : 'Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(_ar ? 'موافقة وتنفيذ' : 'Approve & run')),
+        ],
+      ),
+    );
+    if (approved != true || !mounted) return;
+    setState(() => action['status'] = 'executing');
+    try {
+      final result = await _connectorsService.approveAiAction(id);
+      if (!mounted) return;
+      setState(() {
+        action['status'] = result['status']?.toString() ?? 'succeeded';
+        action['result'] = result['result'] ?? result;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_ar ? 'تم تنفيذ الإجراء بنجاح' : 'Connector action completed successfully')));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { action['status'] = 'failed'; action['error'] = error.toString(); });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${_ar ? 'فشل تنفيذ الإجراء' : 'Connector action failed'}: $error')));
+    }
+  }
+
+  Widget _connectorActionTile(Map<String, dynamic> action) {
+    final status = action['status']?.toString() ?? 'pending';
+    final canApprove = _canApproveConnector(action);
+    final details = action['summary']?.toString() ?? '${action['provider'] ?? ''} • ${action['type'] ?? ''}';
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(status == 'succeeded' ? Icons.check_circle : status == 'failed' ? Icons.error_outline : Icons.hub_outlined),
+        title: Text(details),
+        subtitle: Text(status == 'pending' ? (_ar ? 'بانتظار موافقتك' : 'Waiting for your approval') : status),
+        trailing: status == 'pending' && canApprove
+            ? FilledButton.tonal(onPressed: () => _approveConnectorAction(action), child: Text(_ar ? 'موافقة' : 'Approve'))
+            : status == 'pending' ? Text(_ar ? 'لا توجد صلاحية' : 'No permission') : null,
+      ),
+    );
+  }
+
   Widget _bubble(Map<String, dynamic> message) {
     final user = message['role'] == 'user';
     final actions = message['actions'] is List ? List<dynamic>.from(message['actions']) : <dynamic>[];
@@ -212,18 +280,22 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
                     Text(_ar ? 'إجراءات مقترحة' : 'Suggested actions',
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 8),
-                    ...actions.whereType<Map>().map((a) => Padding(
-                      padding: const EdgeInsets.only(bottom: 5),
-                      child: Text('• ${a['title'] ?? ''}'))),
-                    if (_permissions.contains('ai.execute_actions') && _permissions.contains('tasks.create')) ...[
+                    ...actions.whereType<Map>().map((rawAction) {
+                      final action = rawAction.cast<String, dynamic>();
+                      final type = action['type']?.toString() ?? '';
+                      if (type.isNotEmpty && type != 'task_create') return _connectorActionTile(action);
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        child: Text('• ${action['title'] ?? ''}'));
+                    }),
+                    if (actions.any((a) => a is Map && ((a['type']?.toString() ?? '').isEmpty || a['type'] == 'task_create')) &&
+                        _permissions.contains('ai.execute_actions') && _permissions.contains('tasks.create')) ...[
                       const SizedBox(height: 8),
                       FilledButton.icon(
-                        onPressed: () => _approveActions(actions),
+                        onPressed: () => _approveActions(actions.where((a) => a is Map && ((a['type']?.toString() ?? '').isEmpty || a['type'] == 'task_create')).toList()),
                         icon: const Icon(Icons.check, size: 18),
-                        label: Text(_ar ? 'مراجعة وموافقة' : 'Review & approve')),
-                    ] else
-                      Text(_ar ? 'لا تملك صلاحية تنفيذ إجراءات AI.' : 'Your role cannot execute AI actions.',
-                        style: Theme.of(context).textTheme.bodySmall),
+                        label: Text(_ar ? 'مراجعة وموافقة المهام' : 'Review & approve tasks')),
+                    ]
                   ]),
                 ),
               ],

@@ -50,6 +50,21 @@ class DeskFlowConnectorsService {
     await _invoke('telegram-configure', body: {'chat_id': chatId.trim()});
   }
 
+  Future<Map<String, dynamic>> approveAiAction(String actionId) async {
+    final response = await _client.functions.invoke(
+      'deskflow-ai',
+      method: HttpMethod.post,
+      body: {'action': 'approve_connector_action', 'action_id': actionId},
+    );
+    final data = response.data;
+    if (response.status >= 400 || data is! Map || data['ok'] != true) {
+      throw StateError(data is Map
+          ? (data['error']?.toString() ?? 'Connector action failed')
+          : 'Connector action failed (${response.status})');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
   Future<void> disconnect(String id) async {
     await _invoke('disconnect', body: {'connection_id': id});
   }

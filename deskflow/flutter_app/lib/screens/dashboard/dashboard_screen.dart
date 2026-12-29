@@ -16,6 +16,7 @@ import '../documents/documents_screen.dart';
 import '../activity/activity_log_screen.dart';
 import '../reports/reports_screen.dart';
 import '../ai/deskflow_ai_screen.dart';
+import '../connectors/connectors_screen.dart';
 import '../settings/settings_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -136,6 +137,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case 'activity': return _ar ? 'سجل النشاط' : 'Activity';
       case 'reports': return _ar ? 'التقارير' : 'Reports';
       case 'ai': return 'DeskFlow AI';
+      case 'connectors': return _ar ? 'الربط الخارجي' : 'Connectors';
       case 'settings': return _ar ? 'الإعدادات' : 'Settings';
       default: return _ar ? 'لوحة التحكم' : 'Dashboard';
     }
@@ -160,6 +162,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return ReportsScreen(organizationId: profile.organizationId, orgMembers: _orgMembers);
       case 'ai':
         return const DeskFlowAiScreen();
+      case 'connectors':
+        return const ConnectorsScreen();
       case 'settings':
         return const SettingsScreen();
       default:

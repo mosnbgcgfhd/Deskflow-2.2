@@ -20,6 +20,7 @@ class PermissionService {
 /// Which shell routes a permission set may open.
 bool canOpenRoute(String route, Set<String> p) => switch (route) {
       'projects' => p.contains('projects.view'),
+      'connectors' => p.contains('integrations.view'),
       'team' => p.contains('team.view') || p.contains('team.invite') ||
           p.contains('team.manage_members') || p.contains('team.manage_roles'),
       'documents' => p.contains('files.view') && p.contains('projects.view'),

@@ -27,6 +27,7 @@ class AppShell extends StatelessWidget {
     ('dashboard', Icons.dashboard_outlined, 'Dashboard'),
     ('projects', Icons.folder_outlined, 'Projects'),
     ('ai', Icons.auto_awesome_outlined, 'DeskFlow AI'),
+    ('connectors', Icons.hub_outlined, 'Connectors'),
     ('team', Icons.people_outline, 'Team'),
     ('documents', Icons.description_outlined, 'Documents'),
     ('activity', Icons.history, 'Activity'),
@@ -40,6 +41,7 @@ class AppShell extends StatelessWidget {
       case 'dashboard': return 'الرئيسية';
       case 'projects': return 'المشروعات';
       case 'ai': return 'المساعد الذكي';
+      case 'connectors': return 'الربط الخارجي';
       case 'team': return 'الفريق';
       case 'documents': return 'المستندات';
       case 'activity': return 'النشاط';

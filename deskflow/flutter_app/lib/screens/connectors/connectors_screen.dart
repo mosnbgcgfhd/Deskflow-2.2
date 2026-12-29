@@ -8,16 +8,30 @@ class ConnectorsScreen extends StatefulWidget {
   State<ConnectorsScreen> createState() => _ConnectorsScreenState();
 }
 
-class _ConnectorsScreenState extends State<ConnectorsScreen> {
+class _ConnectorsScreenState extends State<ConnectorsScreen> with WidgetsBindingObserver {
   final _service = DeskFlowConnectorsService();
   final _telegramChat = TextEditingController();
-  bool _loading = true, _busy = false;
+  bool _loading = true, _busy = false, _refreshing = false;
   List<Map<String, dynamic>> _connections = [], _installations = [];
 
   @override
-  void initState() { super.initState(); _refresh(); }
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
   @override
-  void dispose() { _telegramChat.dispose(); super.dispose(); }
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _telegramChat.dispose();
+    super.dispose();
+  }
 
   Map<String, dynamic>? _active(String provider) {
     for (final c in _connections) {
@@ -27,6 +41,8 @@ class _ConnectorsScreenState extends State<ConnectorsScreen> {
   }
 
   Future<void> _refresh() async {
+    if (_refreshing) return;
+    _refreshing = true;
     try {
       final rows = await _service.status();
       if (!mounted) return;
@@ -35,7 +51,10 @@ class _ConnectorsScreenState extends State<ConnectorsScreen> {
         try { _installations = await _service.githubInstallations(); } catch (_) {}
       }
     } catch (e) { _toast('$e'); }
-    finally { if (mounted) setState(() => _loading = false); }
+    finally {
+      _refreshing = false;
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _connect(String provider) async {
