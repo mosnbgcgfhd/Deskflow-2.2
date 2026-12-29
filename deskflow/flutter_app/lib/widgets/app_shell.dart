@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
-import '../core/constants.dart';
 import '../core/app_locale_controller.dart';
 import '../services/auth_service.dart';
+import '../services/permission_service.dart';
 import '../screens/auth/login_screen.dart';
 import 'notification_bell.dart';
 
@@ -11,7 +11,7 @@ class AppShell extends StatelessWidget {
   final Widget child;
   final String currentRoute;
   final String title;
-  final UserRole currentUserRole;
+  final Set<String> permissions;
   final void Function(String route) onNavigate;
 
   const AppShell({
@@ -19,7 +19,7 @@ class AppShell extends StatelessWidget {
     required this.child,
     required this.currentRoute,
     required this.onNavigate,
-    required this.currentUserRole,
+    required this.permissions,
     this.title = '',
   });
 
@@ -59,7 +59,7 @@ class AppShell extends StatelessWidget {
             child: Text('DeskFlow', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
           ),
           for (final item in _items.where(
-            (item) => (item.$1 != 'reports' || currentUserRole.canViewReports),
+            (item) => canOpenRoute(item.$1, permissions),
           ))
             ListTile(
               leading: Icon(item.$2, size: 20),
@@ -97,7 +97,9 @@ class AppShell extends StatelessWidget {
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 760;
         if (compact) {
-          const primaryRoutes = ['dashboard', 'projects', 'ai', 'team'];
+          final primaryRoutes = ['dashboard', 'projects', 'ai', 'team']
+              .where((route) => canOpenRoute(route, permissions))
+              .toList();
           final selectedIndex = primaryRoutes.indexOf(currentRoute);
           return Scaffold(
             appBar: AppBar(
@@ -120,22 +122,13 @@ class AppShell extends StatelessWidget {
               selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
               onDestinationSelected: (index) => onNavigate(primaryRoutes[index]),
               destinations: [
-                NavigationDestination(
-                  icon: const Icon(Icons.dashboard_outlined),
-                  label: _label('dashboard', 'Home'),
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.folder_outlined),
-                  label: _label('projects', 'Projects'),
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.auto_awesome_outlined),
-                  label: _label('ai', 'AI'),
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.people_outline),
-                  label: _label('team', 'Team'),
-                ),
+                for (final route in primaryRoutes)
+                  NavigationDestination(
+                    icon: Icon(_items.firstWhere((item) => item.$1 == route).$2),
+                    label: route == 'dashboard'
+                        ? _label(route, 'Home')
+                        : _label(route, route == 'ai' ? 'AI' : _items.firstWhere((item) => item.$1 == route).$3),
+                  ),
               ],
             ),
           );

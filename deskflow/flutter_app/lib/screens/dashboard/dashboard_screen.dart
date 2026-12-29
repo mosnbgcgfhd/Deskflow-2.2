@@ -7,6 +7,7 @@ import '../../models/profile.dart';
 import '../../services/activity_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/member_service.dart';
+import '../../services/permission_service.dart';
 import '../../widgets/app_shell.dart';
 import '../../widgets/stat_card.dart';
 import '../projects/projects_screen.dart';
@@ -28,7 +29,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final _authService = AuthService();
   final _activityService = ActivityService();
   final _memberService = MemberService();
+  final _permissionService = PermissionService();
   final _client = Supabase.instance.client;
+  Set<String> _permissions = {};
 
   Profile? _profile;
   List<Profile> _orgMembers = [];
@@ -61,9 +64,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       await appLocaleController.load();
       final profile = await _authService.fetchMyProfile();
-      final members = await _memberService.fetchOrgMembers();
+      final permissions = await _permissionService.fetchMyPermissions(roleId: profile.roleId);
+      final members = permissions.contains('team.view')
+          ? await _memberService.fetchOrgMembers()
+          : <Profile>[];
       final nameMap = {for (final m in members) m.id: m.fullName};
-      final activity = await _activityService.fetchRecent();
+      final canReadActivity = canOpenRoute('activity', permissions);
+      final activity = canReadActivity
+          ? await _activityService.fetchRecent()
+          : <ActivityItem>[];
 
       final projectsRes = await _client
           .from('projects').select('id')
@@ -83,6 +92,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!mounted) return;
       setState(() {
         _profile = profile;
+        _permissions = permissions;
         _orgMembers = members;
         _nameMap = nameMap;
         _activity = activity;
@@ -93,7 +103,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       });
 
       await _activityChannel?.unsubscribe();
-      _activityChannel = _activityService.subscribeToOrgActivity(
+      _activityChannel = !canReadActivity ? null : _activityService.subscribeToOrgActivity(
         profile.organizationId,
         (item) {
           if (!mounted) return;
@@ -138,12 +148,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return ProjectsScreen(
           organizationId: profile.organizationId,
           orgMembers: _orgMembers,
-          currentUserRole: profile.role,
+          permissions: _permissions,
         );
       case 'team':
-        return TeamScreen(currentUserRole: profile.role);
+        return TeamScreen(permissions: _permissions);
       case 'documents':
-        return DocumentsScreen(organizationId: profile.organizationId);
+        return DocumentsScreen(organizationId: profile.organizationId, permissions: _permissions);
       case 'activity':
         return ActivityLogScreen(nameMap: _nameMap);
       case 'reports':
@@ -266,8 +276,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return AppShell(
       currentRoute: _route,
       title: _routeTitle,
-      currentUserRole: _profile!.role,
-      onNavigate: (route) => setState(() => _route = route),
+      permissions: _permissions,
+      onNavigate: (route) {
+        if (canOpenRoute(route, _permissions)) setState(() => _route = route);
+      },
       child: _bodyFor(_route),
     );
   }

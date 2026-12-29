@@ -14,7 +14,8 @@ import '../../services/download_helper.dart'
 
 class DocumentsScreen extends StatefulWidget {
   final String organizationId;
-  const DocumentsScreen({super.key, required this.organizationId});
+  final Set<String> permissions;
+  const DocumentsScreen({super.key, required this.organizationId, this.permissions = const {}});
 
   @override
   State<DocumentsScreen> createState() => _DocumentsScreenState();
@@ -30,6 +31,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   List<AppDocument> _documents = [];
   bool _loading = true;
   bool _uploading = false;
+  bool get _canUpload => widget.permissions.contains('files.upload');
+  bool _canDelete(AppDocument doc) => widget.permissions.contains('files.delete_any') || (widget.permissions.contains('files.delete_own') && doc.uploadedBy == _client.auth.currentUser?.id);
 
   @override
   void initState() {
@@ -93,6 +96,22 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       }
     } finally {
       if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _deleteDocument(AppDocument doc) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Delete document?'),
+      content: Text('Delete "${doc.fileName}" permanently? This also removes its stored file.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete'))],
+    ));
+    if (confirmed != true) return;
+    try {
+      await _documentService.delete(doc);
+      await _loadDocuments();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Document deleted.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete document: $e')));
     }
   }
 
@@ -192,7 +211,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                         label: const Text('Open'),
                       ),
                       const SizedBox(width: 8),
-                      ElevatedButton.icon(
+                      if (widget.permissions.contains('files.download')) ElevatedButton.icon(
                         onPressed: () => _download(doc),
                         icon: const Icon(Icons.download, size: 18),
                         label: const Text('Download'),
@@ -256,7 +275,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                 },
               ),
               const Spacer(),
-              ElevatedButton.icon(
+              if (_canUpload) ElevatedButton.icon(
                 onPressed: _uploading ? null : _upload,
                 icon: _uploading
                     ? const SizedBox(
@@ -290,10 +309,15 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
+                            if (widget.permissions.contains('files.download')) IconButton(
                               icon: const Icon(Icons.download_outlined, size: 20),
                               tooltip: 'Download',
                               onPressed: () => _download(d),
+                            ),
+                            if (_canDelete(d)) IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 20, color: Colors.red),
+                              tooltip: 'Delete document',
+                              onPressed: () => _deleteDocument(d),
                             ),
                           ],
                         ),

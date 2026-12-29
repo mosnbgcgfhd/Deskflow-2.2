@@ -95,7 +95,21 @@ class DocumentService {
   }
 
   Future<void> delete(AppDocument doc) async {
+    // Supabase Storage and Postgres are separate services, so this is not a
+    // cross-service transaction. Keep the DB row until Storage confirms removal.
     await _client.storage.from(bucket).remove([doc.storagePath]);
-    await _client.from('documents').delete().eq('id', doc.id);
+    final deleted = await _client.from('documents').delete().eq('id', doc.id).select('id');
+    if ((deleted as List).isEmpty) {
+      throw StateError('The file object was removed, but its database record was not deleted. Refresh and contact an administrator if it remains listed.');
+    }
+    try {
+      await _activityService.log(
+        organizationId: (await _client.from('profiles').select('organization_id').eq('id', _client.auth.currentUser!.id).single())['organization_id'] as String,
+        action: 'deleted_document',
+        targetType: 'document',
+        targetId: doc.id,
+        metadata: {'file_name': doc.fileName},
+      );
+    } catch (_) {}
   }
 }

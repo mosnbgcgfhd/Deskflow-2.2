@@ -21,6 +21,7 @@ class MemberService {
     required String email,
     required String fullName,
     required String role,
+    String? roleId,
   }) async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) throw StateError('You must be signed in to invite employees.');
@@ -30,8 +31,8 @@ class MemberService {
     if (normalizedEmail.isEmpty || normalizedName.isEmpty) {
       throw ArgumentError('Name and email are required.');
     }
-    if (role != 'manager' && role != 'employee') {
-      throw ArgumentError.value(role, 'role', 'Only manager or employee can be invited.');
+    if (roleId == null && role != 'manager' && role != 'employee') {
+      throw ArgumentError.value(role, 'role', 'A valid role selection is required.');
     }
 
     final response = await _client.functions.invoke(
@@ -40,6 +41,7 @@ class MemberService {
         'email': normalizedEmail,
         'full_name': normalizedName,
         'role': role,
+        if (roleId != null) 'role_id': roleId,
       },
     );
     final responseData = response.data;

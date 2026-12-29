@@ -5,6 +5,7 @@ class Profile {
   final String organizationId;
   final String fullName;
   final UserRole role;
+  final String? roleId;
   final String? title;
   final String presence;
 
@@ -13,6 +14,7 @@ class Profile {
     required this.organizationId,
     required this.fullName,
     required this.role,
+    this.roleId,
     this.title,
     this.presence = 'offline',
   });
@@ -23,6 +25,7 @@ class Profile {
       organizationId: map['organization_id'] as String,
       fullName: map['full_name'] as String,
       role: UserRoleX.fromDb(map['role'] as String),
+      roleId: map['role_id'] as String?,
       title: map['title'] as String?,
       presence: map['presence'] as String? ?? 'offline',
     );

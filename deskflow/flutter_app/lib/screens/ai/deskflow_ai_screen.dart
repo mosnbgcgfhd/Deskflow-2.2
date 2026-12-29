@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../core/app_locale_controller.dart';
-import '../../core/constants.dart';
 import '../../core/theme.dart';
 import '../../models/profile.dart';
 import '../../services/auth_service.dart';
 import '../../services/deskflow_ai_service.dart';
 import '../../services/task_service.dart';
+import '../../services/permission_service.dart';
 import 'ai_conversation_history_sheet.dart';
 
 class DeskFlowAiScreen extends StatefulWidget {
@@ -23,6 +23,7 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
   final _scroll = ScrollController();
   final List<Map<String, dynamic>> _messages = [];
   Profile? _profile;
+  Set<String> _permissions = {};
   String? _conversationId;
   bool _sending = false;
   bool get _ar => appLocaleController.isArabic;
@@ -36,7 +37,8 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
   Future<void> _loadProfile() async {
     try {
       final value = await AuthService().fetchMyProfile();
-      if (mounted) setState(() => _profile = value);
+      final permissions = await PermissionService().fetchMyPermissions(roleId: value.roleId);
+      if (mounted) setState(() { _profile = value; _permissions = permissions; });
     } catch (_) {}
   }
 
@@ -135,7 +137,7 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
 
   Future<void> _approveActions(List<dynamic> raw) async {
     final profile = _profile;
-    if (profile == null || !profile.role.canManageProjects) return;
+    if (profile == null || !_permissions.contains('ai.execute_actions') || !_permissions.contains('tasks.create')) return;
     final actions = raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     if (actions.isEmpty) return;
     final approved = await showDialog<bool>(
@@ -200,14 +202,14 @@ class _DeskFlowAiScreenState extends State<DeskFlowAiScreen> {
                     ...actions.whereType<Map>().map((a) => Padding(
                       padding: const EdgeInsets.only(bottom: 5),
                       child: Text('• ${a['title'] ?? ''}'))),
-                    if (_profile?.role.canManageProjects == true) ...[
+                    if (_permissions.contains('ai.execute_actions') && _permissions.contains('tasks.create')) ...[
                       const SizedBox(height: 8),
                       FilledButton.icon(
                         onPressed: () => _approveActions(actions),
                         icon: const Icon(Icons.check, size: 18),
                         label: Text(_ar ? 'مراجعة وموافقة' : 'Review & approve')),
                     ] else
-                      Text(_ar ? 'تحتاج صلاحية مدير لتنفيذ الإجراءات.' : 'Manager permission is required.',
+                      Text(_ar ? 'لا تملك صلاحية تنفيذ إجراءات AI.' : 'Your role cannot execute AI actions.',
                         style: Theme.of(context).textTheme.bodySmall),
                   ]),
                 ),

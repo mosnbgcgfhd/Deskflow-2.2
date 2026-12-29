@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../core/theme.dart';
-import '../../core/constants.dart';
 import '../../core/app_locale_controller.dart';
 import '../../models/profile.dart';
 import '../../models/project.dart';
@@ -10,12 +9,12 @@ import '../tasks/kanban_board_screen.dart';
 class ProjectsScreen extends StatefulWidget {
   final String organizationId;
   final List<Profile> orgMembers;
-  final UserRole currentUserRole;
+  final Set<String> permissions;
   const ProjectsScreen({
     super.key,
     required this.organizationId,
     required this.orgMembers,
-    required this.currentUserRole,
+    required this.permissions,
   });
 
   @override
@@ -123,7 +122,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const Spacer(),
-              if (widget.currentUserRole.canManageProjects)
+              if (widget.permissions.contains('projects.create'))
                 ElevatedButton.icon(
                   onPressed: _createProjectDialog,
                   icon: const Icon(Icons.add, size: 18),
@@ -143,11 +142,11 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                     children: _projects.map((project) => Card(
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                        onTap: !widget.permissions.contains('tasks.view') ? null : () => Navigator.of(context).push(MaterialPageRoute(
                           builder: (_) => KanbanBoardScreen(
                             project: project,
                             orgMembers: widget.orgMembers,
-                            currentUserRole: widget.currentUserRole,
+                            permissions: widget.permissions,
                           ),
                         )),
                         child: Padding(

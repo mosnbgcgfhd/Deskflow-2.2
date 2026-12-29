@@ -12,12 +12,12 @@ import 'create_task_dialog.dart';
 class KanbanBoardScreen extends StatefulWidget {
   final Project project;
   final List<Profile> orgMembers;
-  final UserRole currentUserRole;
+  final Set<String> permissions;
   const KanbanBoardScreen({
     super.key,
     required this.project,
     required this.orgMembers,
-    required this.currentUserRole,
+    required this.permissions,
   });
 
   @override
@@ -44,6 +44,10 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       case TaskStatus.done: return 'مكتملة';
     }
   }
+
+  bool _canMove(Task task) =>
+      widget.permissions.contains('tasks.update') ||
+      (widget.permissions.contains('tasks.update_own') && task.assignedTo == _currentUserId);
 
   @override
   void initState() {
@@ -88,7 +92,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
   List<Task> _byStatus(TaskStatus status) => _tasks.where((t) => t.status == status).toList();
 
   Future<void> _onDrop(Task task, TaskStatus newStatus) async {
-    if (task.status == newStatus) return;
+    if (task.status == newStatus || !_canMove(task)) return;
     setState(() {
       _tasks = _tasks.map((t) => t.id == task.id ? t.copyWith(status: newStatus) : t).toList();
     });
@@ -119,16 +123,14 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     status: status,
     tasks: _byStatus(status),
     onTaskDropped: _onDrop,
-    canDragTask: (task) =>
-        widget.currentUserRole.canManageProjects ||
-        (task.assignedTo != null && task.assignedTo == _currentUserId),
+    canDragTask: _canMove,
   );
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(widget.project.name)),
-      floatingActionButton: widget.currentUserRole.canManageProjects
+      floatingActionButton: widget.permissions.contains('tasks.create')
           ? FloatingActionButton.extended(
               onPressed: _createTask,
               icon: const Icon(Icons.add),
